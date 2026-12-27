@@ -91,10 +91,35 @@ export abstract class AbstractSchemaNode extends JsonNode {
   }
 
   get type() {
-    return (
+    return this.typeInfo.type;
+  }
+
+  get typeInfo() {
+    const type =
       this._array<LiteralNode<SimpleType>>('type', LiteralNode) ||
-      this._child<LiteralNode<SimpleType>>('type', LiteralNode)
-    );
+      this._child<LiteralNode<SimpleType>>('type', LiteralNode);
+
+    // Keep the concrete type available to the usual format and rule parsers.
+    if (Array.isArray(type) && type.length === 2) {
+      const nullType = type.find((t) => t.value === 'null');
+      const concrete = type.find((t) => t.value !== 'null');
+      if (nullType && concrete) {
+        const values = this.enum;
+        // The IR cannot represent a type whose only possible value is null.
+        if (
+          this.const?.value === null ||
+          values?.every((v) => v.value === null)
+        ) {
+          return { type };
+        }
+        if (this.const || (values && !values.some((v) => v.value === null))) {
+          return { type: concrete };
+        }
+        return { type: concrete, nullType };
+      }
+    }
+
+    return { type };
   }
 
   get format() {
@@ -118,7 +143,7 @@ export abstract class AbstractSchemaNode extends JsonNode {
   }
 
   get const() {
-    return this._literal<string | number | boolean>('const');
+    return this._literal<string | number | boolean | null>('const');
   }
 }
 

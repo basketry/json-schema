@@ -180,30 +180,31 @@ class JsonSchemaParser {
         memberValue: this.parseOneOfUnion(schema, loc),
         inheritedDescription,
       };
-    } else if (Array.isArray(schema.type)) {
-      // TODO: parse nullable here; any array that's [<type>, null] is a nullable <type>
-      return {
-        memberValue: this.parseTypeArrayUnion(schema, loc),
-        inheritedDescription,
-      };
+    }
+
+    const { type, nullType } = schema.typeInfo;
+    let memberValue: MemberValue;
+    if (Array.isArray(type)) {
+      memberValue = this.parseTypeArrayUnion(schema, loc);
     } else if (schema.enum) {
-      return { memberValue: this.parseEnum(schema, loc), inheritedDescription };
-    } else if (schema.type?.value === 'object') {
-      return {
-        memberValue: this.parseObject(schema, loc),
-        inheritedDescription,
-      };
-    } else if (schema.type?.value === 'array') {
-      return {
-        memberValue: this.parseArray(schema, loc),
-        inheritedDescription,
-      };
+      memberValue = this.parseEnum(schema, loc);
+    } else if (type?.value === 'object') {
+      memberValue = this.parseObject(schema, loc);
+    } else if (type?.value === 'array') {
+      memberValue = this.parseArray(schema, loc);
     } else {
-      return {
-        memberValue: this.parsePrimitive(schema, loc),
-        inheritedDescription,
+      memberValue = this.parsePrimitive(schema, loc);
+    }
+
+    if (nullType) {
+      memberValue.isNullable = {
+        kind: 'TrueLiteral',
+        value: true,
+        loc: encodeRange(0, nullType.loc),
       };
     }
+
+    return { memberValue, inheritedDescription };
   }
 
   parseRef(
@@ -466,7 +467,8 @@ class JsonSchemaParser {
         );
 
         return {
-          ...items,
+          // The IR has one nullable flag for the array, not its elements.
+          ...(items.isNullable ? untyped() : items),
           isArray: {
             kind: 'TrueLiteral',
             value: true,
@@ -789,10 +791,10 @@ function untypedArray(): MemberValue {
   };
 }
 
-export function toPrimitiveValueConstant<T extends string | number | boolean>(
-  node: LiteralNode<T> | undefined,
-): PrimitiveValueConstant | undefined {
-  if (!node) return undefined;
+export function toPrimitiveValueConstant<
+  T extends string | number | boolean | null,
+>(node: LiteralNode<T> | undefined): PrimitiveValueConstant | undefined {
+  if (!node || node.value === null) return undefined;
 
   const { value, loc } = node.asLiteral;
 
